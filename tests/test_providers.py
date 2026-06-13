@@ -7,6 +7,7 @@ from letta.schemas.llm_config import LLMConfig
 from letta.schemas.providers import (
     AnthropicProvider,
     AzureProvider,
+    BedrockProvider,
     DeepSeekProvider,
     GoogleAIProvider,
     GoogleVertexProvider,
@@ -331,6 +332,27 @@ def test_provider_handle_generation():
     # Test embedding handle
     embedding_handle = provider.get_handle("text-embedding-ada-002", is_embedding=True)
     assert embedding_handle == "test_openai/text-embedding-ada-002"
+
+
+def test_bedrock_default_max_output_tokens():
+    """Bedrock should use Claude-appropriate default max output tokens.
+
+    Bedrock serves Anthropic Claude models, so it should mirror the Anthropic
+    provider defaults rather than inheriting the base 4096 fallback. The
+    substring checks must also work on cross-region inference profile IDs
+    (e.g. "us.anthropic.claude-...").
+    """
+    provider = BedrockProvider(name="bedrock", region="us-east-1")
+
+    # Cross-region inference profile IDs (the values passed in list_llm_models_async).
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-sonnet-4-20250514-v1:0") == 16384
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-opus-4-5-20250918-v1:0") == 16384
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-3-5-haiku-20241022-v1:0") == 8192
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-opus-4-6-20251101-v1:0") == 21000
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-sonnet-4-6-20251101-v1:0") == 21000
+
+    # Regression guard: must not fall back to the base 4096 default for Claude models.
+    assert provider.get_default_max_output_tokens("us.anthropic.claude-sonnet-4-20250514-v1:0") != 4096
 
 
 def test_provider_casting():

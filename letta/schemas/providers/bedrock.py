@@ -47,6 +47,23 @@ class BedrockProvider(Provider):
         model_name = re.sub(r"-v\d+(?::\d+)?$", "", model_part)
         return model_name
 
+    def get_default_max_output_tokens(self, model_name: str) -> int:
+        """Get the default max output tokens for Bedrock models.
+
+        Bedrock currently serves Anthropic Claude models, so mirror the
+        Anthropic provider defaults. The substring checks also match
+        cross-region inference profile IDs (e.g. "us.anthropic.claude-...").
+        """
+        if "claude-opus-4-6" in model_name or "claude-sonnet-4-6" in model_name:
+            return 21000  # Opus 4.6 / Sonnet 4.6 supports up to 128k with streaming, use 21k as default
+        elif "opus" in model_name:
+            return 16384
+        elif "sonnet" in model_name:
+            return 16384
+        elif "haiku" in model_name:
+            return 8192
+        return 8192  # default for anthropic
+
     async def bedrock_get_model_list_async(self) -> list[dict]:
         """
         List Bedrock inference profiles using boto3.
