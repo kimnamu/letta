@@ -7,6 +7,7 @@ from letta.schemas.llm_config import LLMConfig
 from letta.schemas.providers import (
     AnthropicProvider,
     AzureProvider,
+    BedrockProvider,
     DeepSeekProvider,
     GoogleAIProvider,
     GoogleVertexProvider,
@@ -273,6 +274,57 @@ async def test_sglang():
 #     embedding_models = provider.list_embedding_models()
 #     assert len(embedding_models) > 0
 #     assert embedding_models[0].handle == f"{provider.name}/{embedding_models[0].embedding_model}"
+
+
+@pytest.mark.asyncio
+async def test_bedrock_uses_encrypted_credentials(monkeypatch):
+    """BedrockProvider should forward the decrypted *_enc credentials to boto3.
+
+    Regression test: previously the deprecated plaintext `access_key`/`api_key`
+    fields were passed to boto3, which are None once credentials are migrated to
+    the encrypted `access_key_enc`/`api_key_enc` fields. No network/AWS required:
+    a fake aioboto3 Session captures the kwargs passed to boto3.
+    """
+    import sys
+    import types
+
+    captured = {}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def list_inference_profiles(self):
+            return {"inferenceProfileSummaries": []}
+
+    class FakeSession:
+        def client(self, service, **kwargs):
+            captured.update({"service": service, **kwargs})
+            return FakeClient()
+
+    session_mod = types.ModuleType("aioboto3.session")
+    session_mod.Session = FakeSession
+    aioboto3_mod = types.ModuleType("aioboto3")
+    aioboto3_mod.session = session_mod
+    monkeypatch.setitem(sys.modules, "aioboto3", aioboto3_mod)
+    monkeypatch.setitem(sys.modules, "aioboto3.session", session_mod)
+
+    provider = BedrockProvider(
+        name="bedrock",
+        region="us-east-1",
+        access_key_enc=Secret.from_plaintext("AKIA_TEST_ACCESS_KEY"),
+        api_key_enc=Secret.from_plaintext("test_secret_access_key"),
+    )
+
+    await provider.bedrock_get_model_list_async()
+
+    assert captured["service"] == "bedrock"
+    assert captured["aws_access_key_id"] == "AKIA_TEST_ACCESS_KEY"
+    assert captured["aws_secret_access_key"] == "test_secret_access_key"
+    assert captured["region_name"] == "us-east-1"
 
 
 @pytest.mark.asyncio

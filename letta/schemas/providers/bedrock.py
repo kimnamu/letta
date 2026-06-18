@@ -53,12 +53,17 @@ class BedrockProvider(Provider):
         """
         from aioboto3.session import Session
 
+        # Read credentials from the encrypted fields. The plaintext `access_key`/`api_key`
+        # fields are deprecated and are None once credentials are migrated to the *_enc fields.
+        access_key_id = await self.access_key_enc.get_plaintext_async() if self.access_key_enc else None
+        secret_access_key = await self.api_key_enc.get_plaintext_async() if self.api_key_enc else None
+
         try:
             session = Session()
             async with session.client(
                 "bedrock",
-                aws_access_key_id=self.access_key,
-                aws_secret_access_key=self.api_key,
+                aws_access_key_id=access_key_id,
+                aws_secret_access_key=secret_access_key,
                 region_name=self.region,
             ) as bedrock:
                 response = await bedrock.list_inference_profiles()
